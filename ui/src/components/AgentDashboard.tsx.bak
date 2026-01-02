@@ -1,0 +1,364 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { streamAgentTask, saveChat, listChats, loadChat, deleteChat } from '../api';
+import { Message, ChatInfo, SavedMessage } from '../types';
+import StepCard from './StepCard';
+import './AgentDashboard.css';
+
+const AgentDashboard: React.FC = () => {
+  const [task, setTask] = useState('');
+  const [currentTask, setCurrentTask] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [threadId, setThreadId] = useState(() => Math.random().toString(36).substr(2, 9));
+  const [currentChatName, setCurrentChatName] = useState<string>('New Chat');
+  const [savedChats, setSavedChats] = useState<ChatInfo[]>([]);
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
+  const [newChatName, setNewChatName] = useState('');
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    // Load saved chats on mount
+    loadSavedChats();
+  }, []);
+
+  const loadSavedChats = async () => {
+    const chats = await listChats();
+    setSavedChats(chats);
+  };
+
+  const convertSavedMessagesToMessages = (savedMessages: SavedMessage[]): Message[] => {
+    return savedMessages.map((msg, idx) => {
+      // Determine step type based on role and content
+      let step = 'user';
+      let content = msg.content_blocks || [];
+      
+      if (msg.role === 'user') {
+        step = 'user';
+        if (!msg.content_blocks) {
+          content = [{ type: 'text' as const, text: msg.content }];
+        }
+      } else if (msg.role === 'assistant' || msg.role === 'ai') {
+        // Check if it has tool calls
+        if (msg.content_blocks && msg.content_blocks.some(b => b.type === 'tool_call')) {
+          step = 'model';
+        } else {
+          step = 'model';
+          if (!msg.content_blocks) {
+            content = [{ type: 'text' as const, text: msg.content }];
+          }
+        }
+      } else if (msg.role === 'tool') {
+        step = 'tools';
+        if (!msg.content_blocks) {
+          content = [{ type: 'text' as const, text: msg.content }];
+        }
+      }
+
+      return {
+        id: `${idx}-${Date.now()}`,
+        step,
+        content,
+        timestamp: new Date(),
+      };
+    });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCurrentChatName('New Chat');
+    // Generate new thread_id for new conversation
+    setThreadId(Math.random().toString(36).substr(2, 9));
+  };
+
+  const handleSaveChat = async () => {
+    if (!newChatName.trim()) {
+      alert('Please enter a chat name');
+      return;
+    }
+    
+    try {
+      await saveChat(threadId, newChatName.trim());
+      setCurrentChatName(newChatName.trim());
+      setShowSaveDialog(false);
+      setNewChatName('');
+      await loadSavedChats();
+    } catch (error) {
+      console.error('Error saving chat:', error);
+      alert('Failed to save chat');
+    }
+  };
+
+  const handleLoadChat = async (chatInfo: ChatInfo) => {
+    try {
+      const result = await loadChat(chatInfo.thread_id);
+      if (result && result.status === 'success') {
+        setThreadId(result.thread_id);
+
+          {messages.length > 0 && (
+            <button
+              onClick={() => setShowSaveDialog(true)}
+              className="sidebar-save-chat"
+              disabled={isProcessing}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" stroke="currentColor" strokeWidth="2"/>
+                <polyline points="17 21 17 13 7 13 7 21" stroke="currentColor" strokeWidth="2"/>
+                <polyline points="7 3 7 8 15 8" stroke="currentColor" strokeWidth="2"/>
+              </svg>
+              <span>Save chat</span>
+            </button>
+          )}
+
+          {savedChats.length > 0 && (
+            <div className="sidebar-section">
+              <div className="sidebar-section-title">Recent Chats</div>
+              {savedChats.map((chat) => (
+                <div key={chat.thread_id} className="sidebar-chat-item">
+                  <button
+                    onClick={() => handleLoadChat(chat)}
+                    className={`sidebar-menu-item ${chat.thread_id === threadId ? 'active' : ''}`}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" stroke="currentColor" strokeWidth="2"/>
+                    </svg>
+                    <span className="chat-name">{chat.chat_name}</span>
+                  </button>
+                  <button
+                    onClick={(e) => handleDeleteChat(chat, e)}
+                    className="delete-chat-btn"
+                    title="Delete chat"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                      <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" stroke="currentColor" strokeWidth="2"/>
+                    </svg>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <button 
+        className="sidebar-toggle"
+        onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+        title={isSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M3 12h18M3 6h18M3 18h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+        </svg>
+      </button>
+
+      {/* Save Dialog */}
+      {showSaveDialog && (
+        <div className="modal-overlay" onClick={() => setShowSaveDialog(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <h3>Save Chat</h3>
+            <input
+              type="text"
+              value={newChatName}
+              onChange={(e) => setNewChatName(e.target.value)}
+              placeholder="Enter chat name..."
+              className="chat-name-input"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  handleSaveChat();
+                }
+              }}
+            />
+            <div className="modal-actions">
+              <button onClick={() => setShowSaveDialog(false)} className="modal-btn cancel">
+                Cancel
+              </button>
+              <button onClick={handleSaveChat} className="modal-btn save">
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+  const handleDeleteChat = async (chatInfo: ChatInfo, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (confirm(`Delete chat "${chatInfo.chat_name}"?`)) {
+      try {
+        await deleteChat(chatInfo.thread_id);
+        await loadSavedChats();
+        // If we're deleting the current chat, reset
+        if (chatInfo.thread_id === threadId) {
+          handleReset();
+        }
+      } catch (error) {
+        console.error('Error deleting chat:', error);
+        alert('Failed to delete chat');
+      }
+    }
+
+    setCurrentTask(task);
+    // Don't clear messages - append to existing conversation
+    setError(null);
+    setIsProcessing(true);
+    const currentTaskText = task;
+    setTask('');
+
+    // Add user message to timeline
+    const userMessage: Message = {
+      id: Math.random().toString(36).substr(2, 9),
+      step: 'user',
+      content: [{ type: 'text', text: currentTaskText }],
+      timestamp: new Date(),
+    };
+    setMessages((prev) => [...prev, userMessage]);
+
+    await streamAgentTask(
+      currentTaskText,
+      threadId,
+      (step) => {
+        const message: Message = {
+          id: Math.random().toString(36).substr(2, 9),
+          step: step.step,
+          content: step.content,
+          timestamp: new Date(),
+        };
+        setMessages((prev) => [...prev, message]);
+      },
+      (errorMsg) => {
+        setError(errorMsg);
+        setIsProcessing(false);
+      },
+      () => {
+        setIsProcessing(false);
+      }
+    );
+  };
+
+  const handleReset = () => {
+    setTask('');
+    setCurrentTask(null);
+    setMessages([]);
+    setError(null);
+    setIsProcessing(false);
+    // Generate new thread_id for new conversation
+    setThreadId(Math.random().toString(36).substr(2, 9));
+  };
+
+  return (
+    <div className={`app-container ${isSidebarOpen ? 'sidebar-open' : 'sidebar-closed'}`}>
+      {/* Sidebar */}
+      <div className={`sidebar ${isSidebarOpen ? 'open' : 'closed'}`}>
+        <div className="sidebar-content">
+          <div className="sidebar-header">
+            <button className="sidebar-logo">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2"/>
+                <path d="M8 12h8M12 8v8" stroke="currentColor" strokeWidth="2"/>
+              </svg>
+            </button>
+          </div>
+
+          <button
+            onClick={handleReset}
+            className="sidebar-new-chat"
+            disabled={isProcessing}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+              <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+            </svg>
+            <span>New chat</span>
+          </button>
+        </div>
+      </div>
+
+      <button 
+        className="sidebar-toggle"
+        onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+        title={isSidebarOpen ? 'Close sidebar' : 'Open sidebar'}
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M3 12h18M3 6h18M3 18h18" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+        </svg>
+      </button>
+
+      {/* Main Chat Area */}
+      <div className="main-content">
+        {messages.length === 0 ? (
+          <div className="empty-state">
+            <h1 className="empty-state-title">What's on your mind today?</h1>
+          </div>
+        ) : (
+          <div className="chat-timeline">
+            {messages.map((message, index) => (
+              <StepCard
+                key={message.id}
+                step={message.step}
+                content={message.content}
+                index={index}
+              />
+            ))}
+
+            {isProcessing && (
+              <div className="timeline-item processing">
+                <div className="processing-text">Thinking...</div>
+              </div>
+            )}
+
+            {error && (
+              <div className="timeline-item error">
+                <div className="error-text">⚠️ {error}</div>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+        )}
+
+        {/* Input Area */}
+        <div className="input-area">
+          <form onSubmit={handleSubmit} className="input-form">
+            <div className="input-wrapper">
+              <textarea
+                value={task}
+                onChange={(e) => setTask(e.target.value)}
+                placeholder="Ask anything"
+                className="input-field"
+                rows={1}
+                disabled={isProcessing}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    handleSubmit(e);
+                  }
+                }}
+              />
+              <div className="input-actions">
+                <button
+                  type="submit"
+                  disabled={isProcessing || !task.trim()}
+                  className="send-btn"
+                  title="Send"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                    <circle cx="12" cy="12" r="10" fill="currentColor"/>
+                    <path d="M10 8l6 4-6 4V8z" fill="white"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default AgentDashboard;

@@ -1,0 +1,96 @@
+/* File System Viewer */
+.fs-tree {
+  height: 100%;
+  overflow-y: auto;
+  padding: 8px 0;
+}
+
+.fs-tree::-webkit-scrollbar {
+  width: 6px;
+}
+
+.fs-tree::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.fs-tree::-webkit-scrollbar-thumb {
+  background: #d0d0d0;
+  border-radius: 3px;
+}
+
+.fs-tree::-webkit-scrollbar-thumb:hover {
+  background: #b0b0b0;
+}
+
+.fs-root {
+  width: 100%;
+}
+
+.fs-node {
+  width: 100%;
+}
+
+.fs-directory,
+.fs-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background 0.15s;
+  user-select: none;
+  color: #1a1a1a;
+  font-size: 13px;
+}
+
+.fs-directory:hover,
+.fs-file:hover {
+  background: #f0f0f0;
+}
+
+.fs-root-dir {
+  font-weight: 500;
+  padding-left: 12px;
+}
+
+.fs-arrow {
+  transition: transform 0.2s ease;
+  color: #6e6e6e;
+  flex-shrink: 0;
+}
+
+.fs-arrow.expanded {
+  transform: rotate(90deg);
+}
+
+.fs-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fs-children {
+  width: 100%;
+}
+
+.fs-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #8e8e8e;
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.fs-empty svg {
+  margin-bottom: 12px;
+  opacity: 0.5;
+}
+
+.fs-empty p {
+  margin: 0;
+  font-size: 14px;
+}
